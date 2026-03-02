@@ -1,0 +1,2 @@
+[console_scripts]
+mldl = mldl.cli:main
