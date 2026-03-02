@@ -43,4 +43,5 @@ class ChapterDetails:
     volume: str
     number: str
     name: str
+    branch_id: int | None
     pages: list[PageItem]

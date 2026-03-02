@@ -130,6 +130,18 @@ class ApiClient:
     def get_chapters(self, slug_url: str) -> list[ChapterItem]:
         payload = self._request_json("GET", f"/manga/{slug_url}/chapters")
         data = payload.get("data") or []
+        chapters: list[ChapterItem] = self._map_chapters(data)
+        if chapters:
+            chapters.sort(key=lambda ch: ch.item_number)
+            return chapters
+
+        fallback = self._discover_chapters_from_details(slug_url)
+        if fallback:
+            return fallback
+
+        return []
+
+    def _map_chapters(self, data: list[dict[str, Any]]) -> list[ChapterItem]:
         chapters: list[ChapterItem] = []
         for item in data:
             raw_branches = item.get("branches") or []
@@ -156,6 +168,88 @@ class ApiClient:
                 )
             )
         chapters.sort(key=lambda ch: ch.item_number)
+        return chapters
+
+    def _probe_chapter_details(
+        self,
+        slug_url: str,
+        volume: str,
+        number: str,
+    ) -> ChapterDetails | None:
+        try:
+            return self.get_chapter(
+                slug_url=slug_url,
+                volume=volume,
+                number=number,
+                branch_id=None,
+            )
+        except NotFoundError:
+            return None
+        except ApiError as exc:
+            if "not found" in str(exc).lower():
+                return None
+            raise
+
+    def _discover_chapters_from_details(self, slug_url: str) -> list[ChapterItem]:
+        discovered: list[ChapterDetails] = []
+        known_keys: set[tuple[str, str]] = set()
+
+        def add_if_present(details: ChapterDetails | None) -> bool:
+            if details is None or not details.pages:
+                return False
+            key = (str(details.volume), str(details.number))
+            if key in known_keys:
+                return False
+            known_keys.add(key)
+            discovered.append(details)
+            return True
+
+        has_any = False
+        has_any |= add_if_present(self._probe_chapter_details(slug_url, volume="1", number="1"))
+        has_any |= add_if_present(self._probe_chapter_details(slug_url, volume="1", number="0"))
+        if not has_any:
+            return []
+
+        misses = 0
+        for number in range(2, 401):
+            details = self._probe_chapter_details(slug_url, volume="1", number=str(number))
+            if add_if_present(details):
+                misses = 0
+                continue
+
+            misses += 1
+            if misses >= 8:
+                break
+
+        def num_key(raw: str) -> tuple[int, float | str]:
+            value = raw.strip()
+            try:
+                return (0, float(value))
+            except ValueError:
+                return (1, value)
+
+        discovered.sort(
+            key=lambda item: (num_key(str(item.volume)), num_key(str(item.number)), int(item.id))
+        )
+
+        chapters: list[ChapterItem] = []
+        for index, details in enumerate(discovered, start=1):
+            branch_value = None if details.branch_id is None else int(details.branch_id)
+            branches = []
+            if branch_value is not None:
+                branches.append(ChapterBranch(id=branch_value, branch_id=branch_value))
+
+            chapters.append(
+                ChapterItem(
+                    id=int(details.id),
+                    item_number=index,
+                    volume=str(details.volume),
+                    number=str(details.number),
+                    name=str(details.name or ""),
+                    branches=branches,
+                )
+            )
+
         return chapters
 
     def get_chapter(
@@ -186,6 +280,7 @@ class ApiClient:
             volume=str(data.get("volume", volume)),
             number=str(data.get("number", number)),
             name=str(data.get("name", "")),
+            branch_id=(int(data["branch_id"]) if data.get("branch_id") is not None else None),
             pages=pages,
         )
 
