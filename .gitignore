@@ -4,3 +4,6 @@ downloads/
 cache/
 __pycache__/
 *.pyc
+app/.pytest_cache/
+app/src/mldl.egg-info/
+app/src/**/__pycache__/

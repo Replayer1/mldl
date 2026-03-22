@@ -4,4 +4,4 @@ set -euo pipefail
 SCRIPT_PATH="$(readlink -f "$0")"
 SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
 
-PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" exec python -m mldl "$@"
+PYTHONPATH="$SCRIPT_DIR/app/src${PYTHONPATH:+:$PYTHONPATH}" exec python -m mldl "$@"
