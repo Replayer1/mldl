@@ -56,7 +56,7 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=_HelpFormatter,
         description=dedent(
             """
-            CLI для скачивания манги с MangaLib-совместимых сайтов.
+            CLI для скачивания манги с MangaLib-совместимых сайтов и web.usagi.one.
 
             Запуск через лаунчер:
               mldl <команда> [параметры]
@@ -96,7 +96,7 @@ def _build_parser() -> argparse.ArgumentParser:
     list_cmd.add_argument(
         "url",
         metavar="URL",
-        help="Прямая ссылка на страницу манги (mangalib.me / mangalist.org и т.д.)",
+        help="Прямая ссылка на тайтл (mangalib.me/.../manga/... или web.usagi.one/{slug})",
     )
     list_cmd.add_argument("--json", action="store_true", help="Вывести результат в JSON")
     _add_request_options(list_cmd)
@@ -122,7 +122,7 @@ def _build_parser() -> argparse.ArgumentParser:
     dl_cmd.add_argument(
         "url",
         metavar="URL",
-        help="Прямая ссылка на страницу манги (mangalib.me / mangalist.org и т.д.)",
+        help="Прямая ссылка на тайтл (mangalib.me/.../manga/... или web.usagi.one/{slug})",
     )
     mode = dl_cmd.add_mutually_exclusive_group(required=True)
     mode.add_argument("--chapter", type=int, metavar="N", help="Скачать одну главу по item_number")

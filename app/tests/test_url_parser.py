@@ -31,3 +31,15 @@ def test_parse_known_host_with_port() -> None:
 
     assert parsed.site_id == 1
     assert parsed.host == "mangalib.me"
+
+
+def test_parse_usagi_slug_url() -> None:
+    parsed = parse_manga_url("https://web.usagi.one/two_people_s_time")
+
+    assert parsed.site_id == 12
+    assert parsed.slug_url == "two_people_s_time"
+
+
+def test_parse_usagi_empty_slug_raises() -> None:
+    with pytest.raises(InvalidMangaUrlError):
+        parse_manga_url("https://web.usagi.one/")

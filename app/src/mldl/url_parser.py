@@ -26,7 +26,11 @@ HOST_SITE_ID = {
     "hentailib.org": 4,
     "www.hentailib.me": 4,
     "www.hentailib.org": 4,
+    "web.usagi.one": 12,
+    "www.web.usagi.one": 12,
 }
+
+_USAGI_HOSTS = {"web.usagi.one", "www.web.usagi.one"}
 
 
 @dataclass(frozen=True)
@@ -49,16 +53,23 @@ def parse_manga_url(url: str) -> ParsedMangaUrl:
         raise InvalidMangaUrlError(
             "Неподдерживаемый домен ссылки. Поддерживаются: "
             "mangalib.me/.org, mangalist.org, slashlib.me/.org, "
-            "ranobelib.me/.org, hentailib.me/.org."
+            "ranobelib.me/.org, hentailib.me/.org, web.usagi.one."
         )
 
-    match = re.search(r"/manga/([^/?#]+)", parsed.path)
-    if not match:
-        raise InvalidMangaUrlError(
-            "Некорректная ссылка: ожидается путь вида /manga/{id--slug}."
-        )
+    if host in _USAGI_HOSTS:
+        slug_url = parsed.path.strip("/").split("/", 1)[0]
+        if not slug_url:
+            raise InvalidMangaUrlError(
+                "Некорректная ссылка UsagiOne: ожидается путь вида /{slug}."
+            )
+    else:
+        match = re.search(r"/manga/([^/?#]+)", parsed.path)
+        if not match:
+            raise InvalidMangaUrlError(
+                "Некорректная ссылка: ожидается путь вида /manga/{id--slug}."
+            )
+        slug_url = match.group(1)
 
-    slug_url = match.group(1)
     referer_base = f"{parsed.scheme}://{parsed.netloc}/"
 
     return ParsedMangaUrl(

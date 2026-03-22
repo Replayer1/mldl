@@ -80,3 +80,58 @@ def test_get_chapters_logs_when_switching_to_fallback(monkeypatch, caplog) -> No
 
     assert chapters == []
     assert "switching to fallback discovery" in caplog.text
+
+
+def test_usagi_get_chapters_and_details(monkeypatch) -> None:
+    client = ApiClient(
+        api_base="https://api.example",
+        site_id=12,
+        alt_api_base="https://alt.example/api",
+        timeout_ms=1000,
+        max_retries=0,
+        request_delay_ms=0,
+        user_agent="test-agent",
+        cookies="",
+        referer_base="https://web.usagi.one/",
+        use_cloudscraper=False,
+    )
+
+    manga_html = """
+    <html>
+      <h1>Two People&#39;s Time</h1>
+      <table class="table table-hover">
+        <tr><td><a href="/chapter-2">Глава 2</a></td></tr>
+        <tr><td><a href="/chapter-1">Глава 1</a></td></tr>
+      </table>
+    </html>
+    """
+    chapter_html = "<html><script>window.user_hash = 'abc123';</script></html>"
+    reader_html = (
+        "<script>rm_h.readerInit(["
+        "['https://img.one','x',\"/page-1.jpg\"],"
+        "['//img.two','x',\"/page-2.webp?cache=1\"]"
+        "], 0, 0);</script>"
+    )
+
+    responses = {
+        "https://web.usagi.one/two_people_s_time": manga_html,
+        "https://web.usagi.one/chapter-1": chapter_html,
+        "https://web.usagi.one/chapter-1?mtr=true&d=abc123": reader_html,
+    }
+
+    monkeypatch.setattr(client, "_request_text_url", lambda url: responses[url])
+
+    manga = client.get_manga("two_people_s_time")
+    chapters = client.get_chapters("two_people_s_time")
+    details = client.get_chapter(
+        slug_url="two_people_s_time",
+        volume="1",
+        number="1",
+        branch_id=None,
+        manga_id=None,
+    )
+
+    assert manga.name == "Two People's Time"
+    assert [chapter.name for chapter in chapters] == ["Глава 1", "Глава 2"]
+    assert details.pages[0].url == "https://img.one/page-1.jpg"
+    assert details.pages[1].url == "https://img.two/page-2.webp?cache=1"

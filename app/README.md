@@ -12,6 +12,7 @@
 - `slashlib.me` / `slashlib.org`
 - `ranobelib.me` / `ranobelib.org`
 - `hentailib.me` / `hentailib.org`
+- `web.usagi.one`
 
 > Важно: используйте инструмент только для контента, который вы имеете право скачивать.
 
@@ -40,13 +41,17 @@
 1. Вы передаете ссылку вида:
    `https://mangalib.me/ru/manga/18743--slug?ui=...`
 2. Приложение извлекает `slug` и определяет сайт.
-3. Идет запрос к API за:
+3. Идет запрос к источнику за:
    - метаданными тайтла,
    - списком глав,
    - страницами выбранных глав,
    - хостом для загрузки изображений.
 4. Страницы скачиваются с лимитом скорости и повторными попытками.
 5. Результат сохраняется в выбранный формат.
+
+Для разных сайтов внутри используются разные адаптеры:
+- MangaLib-совместимые домены: API-запросы.
+- `web.usagi.one`: чтение HTML-страниц тайтла/главы и извлечение ссылок на изображения.
 
 ---
 
@@ -111,6 +116,9 @@ chmod +x ./mldl
 ```bash
 # 1) Показать главы
 mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663"
+
+# пример для UsagiOne
+mldl list "https://web.usagi.one/two_people_s_time"
 
 # то же самое через мини-скрипт
 ./mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663"
@@ -182,6 +190,10 @@ mldl list "<URL>" --auth-token "Bearer ..."
 
 Показывает список глав и `item_number`, который нужен для `--chapter` и `--range`.
 
+Форматы ссылок:
+- MangaLib и зеркала: `https://.../manga/{id--slug}`
+- UsagiOne: `https://web.usagi.one/{slug}`
+
 ```bash
 mldl list "<URL>"
 ```
@@ -238,6 +250,12 @@ mldl list "<URL>" --auth-token "Bearer ..."
 mldl download "<URL>" --chapter 1 --format cbz
 ```
 
+Для UsagiOne URL выглядит так:
+
+```bash
+mldl download "https://web.usagi.one/two_people_s_time" --chapter 1 --format cbz
+```
+
 ### Сценарий 2: скачать одну главу в pdf
 
 ```bash
@@ -291,6 +309,12 @@ mldl download "<URL>" --chapter 1 --format cbz --branch last
 
 ```bash
 mldl download "<URL>" --chapter 1 --format cbz --keep-pages
+```
+
+### Сценарий 10: UsagiOne, диапазон глав в pdf
+
+```bash
+mldl download "https://web.usagi.one/two_people_s_time" --range 1-3 --format pdf
 ```
 
 ---
@@ -352,6 +376,7 @@ cache/
 
 - проверьте правильность ссылки
 - убедитесь, что в URL есть путь `/manga/{id--slug}`
+- для UsagiOne проверьте формат `https://web.usagi.one/{slug}`
 - проверьте, что домен поддерживается
 
 ### Пустой список глав
@@ -393,6 +418,9 @@ mldl --help
 
 # Проверить список глав
 mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663"
+
+# Проверить список глав (UsagiOne)
+mldl list "https://web.usagi.one/two_people_s_time"
 
 # Скачать 1 главу в cbz
 mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" --chapter 1 --format cbz
