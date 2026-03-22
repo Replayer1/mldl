@@ -9,7 +9,7 @@ from textwrap import dedent
 from .api_client import ApiClient
 from .chapter_selector import select_chapters
 from .config import load_config
-from .downloader import DownloadReport, MangaDownloader
+from .downloader import CHAPTER_MAX_ATTEMPTS, DownloadReport, MangaDownloader
 from .exceptions import (
     ApiError,
     BlockedByProtectionError,
@@ -43,6 +43,10 @@ def _add_request_options(command: argparse.ArgumentParser) -> None:
         "--timeout-ms",
         type=int,
         help="Таймаут одного HTTP-запроса в миллисекундах",
+    )
+    command.add_argument(
+        "--auth-token",
+        help="Bearer-токен авторизации (перекрывает MANGALIB_AUTHORIZATION)",
     )
 
 
@@ -169,24 +173,30 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _build_client(args: argparse.Namespace, site_id: int) -> ApiClient:
+def _build_client(args: argparse.Namespace, site_id: int, referer_base: str) -> ApiClient:
     cfg = load_config()
+    alt_api_base = f"{referer_base.rstrip('/')}/api"
+    authorization = args.auth_token if args.auth_token else cfg.authorization
     return ApiClient(
         api_base=cfg.api_base,
         site_id=site_id,
-        timeout_ms=args.timeout_ms if args.timeout_ms else cfg.timeout_ms,
+        alt_api_base=alt_api_base,
+        timeout_ms=args.timeout_ms if args.timeout_ms is not None else cfg.timeout_ms,
         max_retries=args.max_retries if args.max_retries is not None else cfg.max_retries,
         request_delay_ms=args.delay_ms if args.delay_ms is not None else cfg.request_delay_ms,
         user_agent=cfg.user_agent,
         cookies=cfg.cookies,
+        authorization=authorization,
+        referer_base=referer_base,
+        use_cloudscraper=cfg.use_cloudscraper,
     )
 
 
 def _run_list(args: argparse.Namespace) -> int:
     parsed = parse_manga_url(args.url)
-    client = _build_client(args, parsed.site_id)
+    client = _build_client(args, parsed.site_id, parsed.referer_base)
     manga = client.get_manga(parsed.slug_url)
-    chapters = client.get_chapters(parsed.slug_url)
+    chapters = client.get_chapters(parsed.slug_url, manga_id=manga.id)
 
     if args.json:
         data = {
@@ -217,6 +227,11 @@ def _run_list(args: argparse.Namespace) -> int:
 
     print(f"Манга: {manga.rus_name or manga.name} ({manga.slug_url})")
     print(f"Глав: {len(chapters)}")
+    if not chapters:
+        print(
+            "Примечание: API не вернуло список глав. "
+            "Если на сайте главы есть, добавьте MANGALIB_COOKIES в .env и повторите."
+        )
     print("item_number | том | глава | название | веток")
     for ch in chapters:
         print(
@@ -228,7 +243,7 @@ def _run_list(args: argparse.Namespace) -> int:
 
 def _run_download(args: argparse.Namespace) -> int:
     parsed = parse_manga_url(args.url)
-    client = _build_client(args, parsed.site_id)
+    client = _build_client(args, parsed.site_id, parsed.referer_base)
     cfg = load_config()
 
     image_host = args.image_host if args.image_host else cfg.image_host_override
@@ -243,6 +258,11 @@ def _run_download(args: argparse.Namespace) -> int:
     )
 
     manga, chapters = downloader.fetch_manga_and_chapters(parsed.slug_url)
+    if not chapters:
+        raise ChapterSelectionError(
+            "API не вернуло список глав для этого тайтла. "
+            "Если на сайте главы доступны, добавьте MANGALIB_COOKIES в .env и повторите."
+        )
     selected = select_chapters(chapters, args.chapter, args.range_expr, args.all)
 
     print(f"Манга: {manga.rus_name or manga.name} ({manga.slug_url})")
@@ -284,7 +304,7 @@ def _print_download_report(report: DownloadReport) -> None:
             print(f"- {_failure_target(failure)} — ({failure.reason})")
 
     if report.retry_exhausted:
-        print("Не скачаны после всех 4 попыток:")
+        print(f"Не скачаны после всех {CHAPTER_MAX_ATTEMPTS} попыток:")
         for failure in report.retry_exhausted:
             print(f"- {_failure_target(failure)} — ({failure.reason})")
 

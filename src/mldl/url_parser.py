@@ -10,8 +10,10 @@ from .exceptions import InvalidMangaUrlError
 HOST_SITE_ID = {
     "mangalib.me": 1,
     "mangalib.org": 1,
+    "mangalist.org": 1,
     "www.mangalib.me": 1,
     "www.mangalib.org": 1,
+    "www.mangalist.org": 1,
     "slashlib.me": 2,
     "slashlib.org": 2,
     "www.slashlib.me": 2,
@@ -41,8 +43,14 @@ def parse_manga_url(url: str) -> ParsedMangaUrl:
     if not parsed.scheme or not parsed.netloc:
         raise InvalidMangaUrlError("Некорректная ссылка: отсутствует схема или домен.")
 
-    host = parsed.netloc.lower()
-    site_id = HOST_SITE_ID.get(host, 1)
+    host = (parsed.hostname or "").lower()
+    site_id = HOST_SITE_ID.get(host)
+    if site_id is None:
+        raise InvalidMangaUrlError(
+            "Неподдерживаемый домен ссылки. Поддерживаются: "
+            "mangalib.me/.org, mangalist.org, slashlib.me/.org, "
+            "ranobelib.me/.org, hentailib.me/.org."
+        )
 
     match = re.search(r"/manga/([^/?#]+)", parsed.path)
     if not match:

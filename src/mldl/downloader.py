@@ -98,10 +98,17 @@ class MangaDownloader:
         self.image_host_override = image_host_override.rstrip("/")
         self.branch_strategy = branch_strategy
         self.parallel_pages = max(parallel_pages, 1)
+        self._last_status_line_len = 0
+
+    def _print_inline_status(self, text: str, *, done: bool = False) -> None:
+        padding = " " * max(0, self._last_status_line_len - len(text))
+        end = "\n" if done else ""
+        print(f"\r{text}{padding}", end=end, flush=True)
+        self._last_status_line_len = 0 if done else len(text)
 
     def fetch_manga_and_chapters(self, slug_url: str) -> tuple[MangaInfo, list[ChapterItem]]:
         manga = self.client.get_manga(slug_url)
-        chapters = self.client.get_chapters(slug_url)
+        chapters = self.client.get_chapters(slug_url, manga_id=manga.id)
         return manga, chapters
 
     def _pick_branch_id(self, chapter: ChapterItem) -> int | None:
@@ -158,12 +165,12 @@ class MangaDownloader:
         images: list[Image.Image] = []
         try:
             for file_path in image_files:
-                img = Image.open(file_path)
-                if img.mode not in ("RGB", "L"):
-                    img = img.convert("RGB")
-                elif img.mode == "L":
-                    img = img.convert("RGB")
-                images.append(img)
+                with Image.open(file_path) as source:
+                    if source.mode == "RGB":
+                        prepared = source.copy()
+                    else:
+                        prepared = source.convert("RGB")
+                images.append(prepared)
             if not images:
                 raise ExportError("Невозможно создать PDF: пустой список страниц.")
             first, rest = images[0], images[1:]
@@ -186,23 +193,13 @@ class MangaDownloader:
     def _print_progress(self, stage: str, total: int, completed: int, failed: int) -> None:
         done = completed + failed
         bar = self._progress_bar(done, total)
-        print(
-            f"\r{stage}: {bar} {done}/{total} | Completed: {completed} | Failed: {failed}",
-            end="",
-            flush=True,
-        )
-        if done >= total:
-            print()
+        text = f"{stage}: {bar} {done}/{total} | Completed: {completed} | Failed: {failed}"
+        self._print_inline_status(text, done=done >= total)
 
     def _print_page_progress(self, chapter_ref: str, done: int, total: int) -> None:
         bar = self._progress_bar(done, total)
-        print(
-            f"\r  Глава {chapter_ref}: {bar} {done}/{total} страниц",
-            end="",
-            flush=True,
-        )
-        if done >= total:
-            print()
+        text = f"  Глава {chapter_ref}: {bar} {done}/{total} страниц"
+        self._print_inline_status(text, done=done >= total)
 
     def _clear_chapter_dir(self, chapter_dir: Path) -> None:
         if chapter_dir.exists():
@@ -265,6 +262,7 @@ class MangaDownloader:
             volume=chapter.volume,
             number=chapter.number,
             branch_id=branch_id,
+            manga_id=manga.id,
         )
         if not details.pages:
             raise ApiError(f"Глава item_number={chapter.item_number} не содержит страниц для скачивания.")

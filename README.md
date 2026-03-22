@@ -1,215 +1,393 @@
-# mldl - CLI загрузчик манги (MangaLib)
+# mldl - CLI-загрузчик манги (MangaLib)
 
-`mldl` - консольное приложение для скачивания глав манги по прямой ссылке на тайтл.
+`mldl` - это консольная утилита для скачивания глав по прямой ссылке на тайтл.
 
-Поддерживаются режимы скачивания:
-- одна глава,
-- диапазон глав,
-- все главы.
+Простыми словами: вы даете ссылку на мангу, приложение получает список глав,
+скачивает страницы и сохраняет результат в удобном формате.
 
-Поддерживаемые форматы:
-- `folder` (папки с изображениями),
-- `cbz`,
-- `pdf`,
-- `cbz-all-in-one` (вся выбранная манга в одном `.cbz`).
+Поддерживаются сайты:
+- `mangalib.me`
+- `mangalib.org`
+- `mangalist.org`
+- `slashlib.me` / `slashlib.org`
+- `ranobelib.me` / `ranobelib.org`
+- `hentailib.me` / `hentailib.org`
 
 > Важно: используйте инструмент только для контента, который вы имеете право скачивать.
 
+---
+
+## Что умеет приложение
+
+- Показать список глав (`list`)
+- Скачать:
+  - одну главу (`--chapter`)
+  - диапазон (`--range`)
+  - все главы (`--all`)
+- Сохранить в форматах:
+  - `folder` (папка с картинками)
+  - `cbz`
+  - `pdf`
+  - `cbz-all-in-one` (все выбранные главы в один `.cbz`)
+- Экспорт сразу в несколько форматов (например `--format cbz pdf`)
+- Работать с токеном/куками через `.env` или прямо из команды (`--auth-token`)
+- Ограничивать скорость, делать ретраи и качать страницы параллельно
+
+---
+
 ## Как это работает
 
-1. Из ссылки вида `https://mangalib.me/ru/manga/18743--slug?...` извлекается `slug_url`.
-2. Приложение обращается к API `https://api.cdnlibs.org/api`:
-   - `/manga/{slug}` - метаданные,
-   - `/manga/{slug}/chapters` - список глав,
-   - `/manga/{slug}/chapter?volume=...&number=...&branch_id=...` - страницы главы,
-   - `/constants?fields[]=imageServers` - сервер изображений для скачивания.
-3. Изображения загружаются с ограничением частоты запросов и ретраями.
-4. Результат сохраняется в выбранном формате.
+1. Вы передаете ссылку вида:
+   `https://mangalib.me/ru/manga/18743--slug?ui=...`
+2. Приложение извлекает `slug` и определяет сайт.
+3. Идет запрос к API за:
+   - метаданными тайтла,
+   - списком глав,
+   - страницами выбранных глав,
+   - хостом для загрузки изображений.
+4. Страницы скачиваются с лимитом скорости и повторными попытками.
+5. Результат сохраняется в выбранный формат.
 
-## Возможности
-
-- Разбор прямой ссылки на мангу.
-- Выбор глав:
-  - `--chapter N`
-  - `--range A-B`
-  - `--all`
-- Экспорт в `folder`, `cbz`, `pdf`, `cbz-all-in-one`.
-- Одновременный экспорт в несколько форматов (`--format cbz pdf`).
-- Ограничение скорости (`--delay-ms`) и повторные попытки (`--max-retries`).
-- Выбор ветки перевода (`--branch first|last`).
-- Параллельная загрузка страниц (`--parallel-pages`).
-
-## Установка
+---
 
 ## Требования
 
 - Python 3.10+
 
-### Вариант 1: запуск из исходников
+---
+
+## Установка
+
+### Вариант 1 (рекомендуется): editable-установка
 
 ```bash
 pip install -e .
 ```
 
-После установки команда доступна как `mldl`.
+После этого доступна команда:
 
-### Вариант 2: без установки скрипта
+```bash
+mldl --help
+```
+
+### Вариант 2: без установки команды
 
 ```bash
 PYTHONPATH=src python -m mldl --help
 ```
 
-## Конфигурация через .env
+### Вариант 3: мини-скрипт `./mldl` (из корня проекта)
 
-Можно создать файл `.env` в корне проекта (пример есть в `.env.example`):
+В репозитории есть удобный лаунчер `./mldl`.
+Он автоматически выставляет `PYTHONPATH=src` и запускает `python -m mldl`.
+
+Примеры:
+
+```bash
+./mldl --help
+./mldl list "<URL>"
+./mldl download "<URL>" --chapter 1 --format cbz
+```
+
+Если скрипт не запускается, дайте права:
+
+```bash
+chmod +x ./mldl
+```
+
+---
+
+## Быстрый старт
+
+```bash
+# 1) Показать главы
+mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663"
+
+# то же самое через мини-скрипт
+./mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663"
+
+# 2) Скачать одну главу в cbz
+mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" \
+  --chapter 1 \
+  --format cbz
+
+# 3) Скачать ту же главу в pdf
+mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" \
+  --chapter 1 \
+  --format pdf
+```
+
+---
+
+## Настройка доступа (.env)
+
+Создайте файл `.env` в корне проекта (можно скопировать из `.env.example`).
 
 ```env
 MANGALIB_COOKIES=
+MANGALIB_AUTHORIZATION=
 API_BASE=https://api.cdnlibs.org/api
 IMAGE_HOST=
-REQUEST_DELAY_MS=350
+REQUEST_DELAY_MS=600
 MAX_RETRIES=4
 TIMEOUT_MS=25000
+USE_CLOUDSCRAPER=1
 USER_AGENT=Mozilla/5.0 ...
 ```
 
-Параметры:
-- `MANGALIB_COOKIES` - строка cookies, если API/сервер изображений требуют сессию.
-- `API_BASE` - базовый URL API.
-- `IMAGE_HOST` - принудительный хост изображений (если не брать из `/constants`).
-- `REQUEST_DELAY_MS` - минимальная пауза между HTTP-запросами.
-- `MAX_RETRIES` - число повторов при 429/5xx/сетевых ошибках.
-- `TIMEOUT_MS` - таймаут одного запроса.
-- `USER_AGENT` - User-Agent для API и скачивания картинок.
+### Что лучше использовать: токен или куки?
+
+- Лучше: `MANGALIB_AUTHORIZATION=Bearer ...`
+- Если токен отдельно не передаете, приложение попробует взять `access_token`
+  из `MANGALIB_COOKIES` автоматически.
+
+### Можно передать токен прямо в команде
+
+```bash
+mldl list "<URL>" --auth-token "Bearer ..."
+```
+
+`--auth-token` имеет приоритет над значением из `.env`.
+
+---
+
+## Как получить токен/куки (простым языком)
+
+1. Откройте сайт в браузере и войдите в аккаунт.
+2. Нажмите `F12` -> вкладка `Network`.
+3. Обновите страницу (`F5`).
+4. Откройте любой API-запрос (`api.cdnlibs.org` или `/api/...`).
+5. Скопируйте:
+   - либо заголовок `Authorization: Bearer ...`
+   - либо строку `Cookie: ...` целиком.
+
+Дальше вставьте в `.env`.
+
+> Важно: токен и куки - это доступ к вашей сессии. Не публикуйте их.
+
+---
 
 ## Команды
 
-### 1) Показать список глав
+## `mldl list`
+
+Показывает список глав и `item_number`, который нужен для `--chapter` и `--range`.
 
 ```bash
-mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663"
+mldl list "<URL>"
 ```
 
 JSON-режим:
 
 ```bash
-mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" --json
+mldl list "<URL>" --json
 ```
 
-### 2) Скачать одну главу
+С токеном в команде:
 
 ```bash
-mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" \
-  --chapter 1 \
-  --format cbz
+mldl list "<URL>" --auth-token "Bearer ..."
 ```
 
-### 3) Скачать диапазон глав
+### Полезные опции `list`
+
+- `--delay-ms` - пауза между запросами
+- `--max-retries` - повторы при временных ошибках
+- `--timeout-ms` - таймаут запроса
+- `--auth-token` - токен авторизации
+
+---
+
+## `mldl download`
+
+Скачивает выбранные главы.
+
+### Выбор глав
+
+Нужно указать ровно один режим:
+
+- `--chapter N`
+- `--range A-B`
+- `--all`
+
+### Форматы
+
+- `folder`
+- `cbz`
+- `pdf`
+- `cbz-all-in-one`
+
+Можно сразу несколько: `--format cbz pdf`.
+
+---
+
+## Примеры по сценариям
+
+### Сценарий 1: скачать одну главу в cbz
 
 ```bash
-mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" \
-  --range 10-25 \
-  --format folder
+mldl download "<URL>" --chapter 1 --format cbz
 ```
 
-### 4) Скачать все главы
+### Сценарий 2: скачать одну главу в pdf
 
 ```bash
-mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" \
-  --all \
-  --format pdf
-
-# несколько форматов сразу
-mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" \
-  --all \
-  --format cbz pdf
-
-# вся манга в одном cbz
-mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" \
-  --all \
-  --format cbz-all-in-one
+mldl download "<URL>" --chapter 1 --format pdf
 ```
 
-## Полезные параметры
+### Сценарий 3: скачать диапазон в папки с картинками
+
+```bash
+mldl download "<URL>" --range 10-15 --format folder
+```
+
+### Сценарий 4: скачать все главы сразу в два формата
+
+```bash
+mldl download "<URL>" --all --format cbz pdf
+```
+
+### Сценарий 5: все главы в один общий cbz
+
+```bash
+mldl download "<URL>" --all --format cbz-all-in-one
+```
+
+### Сценарий 6: медленный и аккуратный режим (меньше шансов на блок)
 
 ```bash
 mldl download "<URL>" --all \
   --format cbz \
-  --parallel-pages 2 \
-  --delay-ms 600 \
-  --max-retries 5 \
-  --branch first \
-  --keep-pages
+  --parallel-pages 1 \
+  --delay-ms 900 \
+  --max-retries 5
 ```
 
-- `--parallel-pages` - количество параллельных загрузок страниц.
-- `--delay-ms` - лимит скорости (чем выше, тем безопаснее).
-- `--format` - можно передавать сразу несколько форматов: `--format cbz pdf`.
-- Папки фиксированы:
-  - временные и промежуточные файлы - `cache/`,
-  - полностью успешные `cbz`-загрузки - `downloads/`.
-- `--branch`:
-  - `first` - первая ветка перевода,
-  - `last` - последняя ветка перевода.
-- `--keep-pages` - сохранять исходные картинки при экспорте в `cbz`/`pdf`/`cbz-all-in-one`.
+### Сценарий 7: скачать с токеном в самой команде
 
-## Структура выходных данных
+```bash
+mldl download "<URL>" \
+  --chapter 1 \
+  --format cbz \
+  --auth-token "Bearer ..."
+```
 
-Пример для `--format cbz`:
+### Сценарий 8: выбрать другую ветку перевода
+
+```bash
+mldl download "<URL>" --chapter 1 --format cbz --branch last
+```
+
+### Сценарий 9: не удалять страницы после сборки
+
+```bash
+mldl download "<URL>" --chapter 1 --format cbz --keep-pages
+```
+
+---
+
+## Полезные параметры `download`
+
+- `--format ...` - один или несколько форматов
+- `--parallel-pages N` - сколько страниц качать одновременно
+- `--delay-ms N` - пауза между запросами
+- `--max-retries N` - число повторов
+- `--timeout-ms N` - таймаут запроса
+- `--branch first|last` - какую ветку перевода брать
+- `--keep-pages` - сохранить исходные картинки
+- `--image-host HOST` - вручную задать хост изображений
+- `--auth-token "Bearer ..."` - передать токен напрямую
+
+---
+
+## Куда сохраняются файлы
+
+По умолчанию используются две папки:
+
+- `cache/` - временные и промежуточные файлы
+- `downloads/` - готовые `cbz` (при полностью успешной cbz-загрузке)
+
+Примеры:
 
 ```text
 downloads/
-  18743--yuusha-goikkou-no-kaerimichi_Возвращение героев домой - 18743/
-    0001_v1_c1_Возвращение героев домой Сингл.cbz
-    0002_v1_c2_....cbz
+  Название - Title - 18743/
+    title-1-chapter-name.cbz
 ```
-
-Пример для `--format cbz-all-in-one`:
-
-```text
-downloads/
-  18743--yuusha-goikkou-no-kaerimichi_Возвращение героев домой - 18743/
-    Возвращение героев домой (18743).cbz
-```
-
-Пример для `--format folder`:
 
 ```text
 cache/
-  18743--yuusha-goikkou-no-kaerimichi_Возвращение героев домой/
+  Название - Title - 18743/
     pages/
-      0001_v1_c1_Возвращение героев домой Сингл/
-        0001.png
-        0002.png
-        ...
+      0001_v1_c1_.../
+        0001.jpg
+        0002.jpg
+    pdf/
+      0001_v1_c1_....pdf
 ```
 
-## Обработка ошибок
+---
 
-Приложение обрабатывает типовые сценарии:
-- некорректная ссылка (не найден `/manga/{slug}`),
-- тайтл/глава не найдены (404 / `Not Found`),
-- блокировка запросов (403/1020),
-- пустой список глав,
-- ошибки сети и временные ошибки сервера (ретраи).
+## Типичные ошибки и что делать
 
-Если видите частые 403/429:
-- увеличьте `--delay-ms` (например, 600-1200),
-- уменьшите `--parallel-pages` до 1-2,
-- задайте актуальные cookies в `MANGALIB_COOKIES`,
-- проверьте `Referer`/`User-Agent` (по умолчанию уже выставляются).
+### Ошибка `Блокировка запросов (403/1020)`
+
+Что попробовать:
+- проверить, что токен/куки актуальны
+- увеличить `--delay-ms` (например 700-1200)
+- уменьшить `--parallel-pages` до 1-2
+- включить `USE_CLOUDSCRAPER=1`
+- попробовать другой IP/VPN
+
+### Ошибка `Ресурс не найден`
+
+- проверьте правильность ссылки
+- убедитесь, что в URL есть путь `/manga/{id--slug}`
+- проверьте, что домен поддерживается
+
+### Пустой список глав
+
+- чаще всего это вопрос авторизации
+- добавьте токен (`MANGALIB_AUTHORIZATION`) или актуальные куки
+
+---
+
+## Коды выхода (для скриптов)
+
+- `0` - успех
+- `2` - ошибка URL
+- `3` - ошибка выбора глав
+- `4` - блокировка запросов
+- `5` - ошибка API
+- `6` - прочая ошибка приложения
+- `7` - часть глав не удалось скачать/конвертировать
+- `130` - прервано пользователем (`Ctrl+C`)
+
+---
 
 ## Ограничения
 
-- API не является официально документированным публичным контрактом и может измениться.
-- Для некоторых тайтлов/веток может потребоваться авторизованная сессия.
-- Структура глав и веток перевода зависит от данных источника.
+- API может меняться без предупреждения.
+- На некоторых тайтлах нужна авторизованная сессия.
+- Защита сайта может блокировать запросы даже при валидном токене.
 
-## Быстрый старт
+---
+
+## Короткий набор команд для проверки
 
 ```bash
-pip install -e .
+# Проверить, что CLI доступен
+mldl --help
+
+# Проверить мини-скрипт из корня проекта
+./mldl --help
+
+# Проверить список глав
 mldl list "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663"
-mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" --all --format cbz
-mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" --all --format cbz pdf
+
+# Скачать 1 главу в cbz
+mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" --chapter 1 --format cbz
+
+# Скачать 1 главу в pdf
+mldl download "https://mangalib.me/ru/manga/18743--yuusha-goikkou-no-kaerimichi?ui=78663" --chapter 1 --format pdf
 ```
