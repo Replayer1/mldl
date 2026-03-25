@@ -192,6 +192,25 @@ def _build_client(args: argparse.Namespace, site_id: int, referer_base: str) -> 
     )
 
 
+def _format_list_output(manga, chapters) -> str:
+    lines = [
+        f"Манга: {manga.rus_name or manga.name} ({manga.slug_url})",
+        f"Глав: {len(chapters)}",
+    ]
+    if not chapters:
+        lines.append(
+            "Примечание: API не вернуло список глав. "
+            "Если на сайте главы есть, добавьте MANGALIB_COOKIES в .env и повторите."
+        )
+    lines.append("item_number | том | глава | название | веток")
+    for ch in chapters:
+        lines.append(
+            f"{ch.item_number:>11} | {ch.volume:<3} | {ch.number:<6} | "
+            f"{(ch.name or '-')} | {len(ch.branches)}"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def _run_list(args: argparse.Namespace) -> int:
     parsed = parse_manga_url(args.url)
     client = _build_client(args, parsed.site_id, parsed.referer_base)
@@ -225,19 +244,7 @@ def _run_list(args: argparse.Namespace) -> int:
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
 
-    print(f"Манга: {manga.rus_name or manga.name} ({manga.slug_url})")
-    print(f"Глав: {len(chapters)}")
-    if not chapters:
-        print(
-            "Примечание: API не вернуло список глав. "
-            "Если на сайте главы есть, добавьте MANGALIB_COOKIES в .env и повторите."
-        )
-    print("item_number | том | глава | название | веток")
-    for ch in chapters:
-        print(
-            f"{ch.item_number:>11} | {ch.volume:<3} | {ch.number:<6} | "
-            f"{(ch.name or '-')} | {len(ch.branches)}"
-        )
+    print(_format_list_output(manga, chapters), end="")
     return 0
 
 
@@ -273,6 +280,9 @@ def _run_download(args: argparse.Namespace) -> int:
         chapters=selected,
         output_formats=args.formats,
         keep_pages=args.keep_pages,
+        source_url=args.url,
+        total_chapters=len(chapters),
+        list_output=_format_list_output(manga, chapters),
     )
 
     _print_download_report(report)

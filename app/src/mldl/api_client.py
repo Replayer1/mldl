@@ -276,6 +276,39 @@ class ApiClient:
     def _strip_tags(self, value: str) -> str:
         return re.sub(r"<[^>]+>", "", value)
 
+    def _extract_named_values(self, raw: Any) -> tuple[str, ...]:
+        values: list[str] = []
+
+        def append_unique(value: str) -> None:
+            text = value.strip()
+            if text and text not in values:
+                values.append(text)
+
+        if isinstance(raw, str):
+            append_unique(raw)
+        elif isinstance(raw, dict):
+            for key in ("name", "rus_name", "eng_name", "value", "title"):
+                if key not in raw:
+                    continue
+                for value in self._extract_named_values(raw.get(key)):
+                    append_unique(value)
+        elif isinstance(raw, (list, tuple, set)):
+            for item in raw:
+                for value in self._extract_named_values(item):
+                    append_unique(value)
+
+        return tuple(values)
+
+    def _collect_named_values(self, data: dict[str, Any], keys: tuple[str, ...]) -> tuple[str, ...]:
+        values: list[str] = []
+        for key in keys:
+            if key not in data:
+                continue
+            for value in self._extract_named_values(data.get(key)):
+                if value not in values:
+                    values.append(value)
+        return tuple(values)
+
     def _extract_usagi_title(self, page_html: str, slug_url: str) -> str:
         match = re.search(r"<h1[^>]*>(.*?)</h1>", page_html, flags=re.IGNORECASE | re.DOTALL)
         if not match:
@@ -376,16 +409,32 @@ class ApiClient:
                 site=_USAGI_SITE_ID,
             )
 
-        payload = self._request_json("GET", f"/manga/{slug_url}")
+        try:
+            payload = self._request_json(
+                "GET",
+                f"/manga/{slug_url}",
+                params={"fields[]": ["authors", "artists"]},
+            )
+        except ApiError:
+            payload = self._request_json("GET", f"/manga/{slug_url}")
         data = payload.get("data") or {}
+        alt_names = self._collect_named_values(
+            data,
+            ("another_name", "alt_name", "alt_names", "alternative_names", "secondary_names"),
+        )
+        authors = self._collect_named_values(data, ("authors", "author", "author_name"))
+        artists = self._collect_named_values(data, ("artists", "artist", "artist_name"))
         return MangaInfo(
             id=int(data.get("id", 0)),
-            slug=str(data.get("slug", "")),
-            slug_url=str(data.get("slug_url", slug_url)),
-            name=str(data.get("name", "")),
-            rus_name=str(data.get("rus_name", "")),
-            eng_name=str(data.get("eng_name", "")),
+            slug=str(data.get("slug") or ""),
+            slug_url=str(data.get("slug_url") or slug_url),
+            name=str(data.get("name") or ""),
+            rus_name=str(data.get("rus_name") or ""),
+            eng_name=str(data.get("eng_name") or ""),
             site=int(data.get("site", self.site_id)),
+            alt_names=alt_names,
+            authors=authors,
+            artists=artists,
         )
 
     def get_chapters(self, slug_url: str, manga_id: int | None = None) -> list[ChapterItem]:
@@ -484,9 +533,9 @@ class ApiClient:
                 ChapterItem(
                     id=int(item.get("id", 0)),
                     item_number=int(item.get("item_number") or 0),
-                    volume=str(item.get("volume", "")),
-                    number=str(item.get("number", "")),
-                    name=str(item.get("name", "")),
+                    volume=str(item.get("volume") or ""),
+                    number=str(item.get("number") or ""),
+                    name=str(item.get("name") or ""),
                     branches=branches,
                 )
             )
@@ -619,9 +668,9 @@ class ApiClient:
 
         return ChapterDetails(
             id=int(data.get("id", 0)),
-            volume=str(data.get("volume", volume)),
-            number=str(data.get("number", number)),
-            name=str(data.get("name", "")),
+            volume=str(data.get("volume") or volume),
+            number=str(data.get("number") or number),
+            name=str(data.get("name") or ""),
             branch_id=(int(data["branch_id"]) if data.get("branch_id") is not None else None),
             pages=pages,
         )

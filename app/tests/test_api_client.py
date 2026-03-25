@@ -6,6 +6,7 @@ from mldl.api_client import (
     _DISCOVERY_MAX_PROBES,
     ApiClient,
 )
+from mldl.exceptions import ApiError
 from mldl.models import ChapterDetails, PageItem
 
 
@@ -135,3 +136,86 @@ def test_usagi_get_chapters_and_details(monkeypatch) -> None:
     assert [chapter.name for chapter in chapters] == ["Глава 1", "Глава 2"]
     assert details.pages[0].url == "https://img.one/page-1.jpg"
     assert details.pages[1].url == "https://img.two/page-2.webp?cache=1"
+
+
+def test_get_manga_requests_authors_and_artists(monkeypatch) -> None:
+    client = _client()
+
+    calls = []
+
+    def fake_request(method: str, path: str, params=None):
+        calls.append((method, path, params))
+        assert params == {"fields[]": ["authors", "artists"]}
+        return {
+            "data": {
+                "id": 1,
+                "slug": "slug",
+                "slug_url": "slug",
+                "name": "Name",
+                "rus_name": "Rus",
+                "eng_name": "Eng",
+                "site": 1,
+                "authors": [{"name": "Author One"}],
+                "artists": [{"name": "Artist One"}],
+            }
+        }
+
+    monkeypatch.setattr(client, "_request_json", fake_request)
+
+    manga = client.get_manga("slug")
+
+    assert calls == [("GET", "/manga/slug", {"fields[]": ["authors", "artists"]})]
+    assert manga.authors == ("Author One",)
+    assert manga.artists == ("Artist One",)
+
+
+def test_get_manga_falls_back_when_fields_request_fails(monkeypatch) -> None:
+    client = _client()
+
+    calls = []
+
+    def fake_request(method: str, path: str, params=None):
+        calls.append((method, path, params))
+        if params is not None:
+            raise ApiError("no fields")
+        return {
+            "data": {
+                "id": 2,
+                "slug": "slug2",
+                "slug_url": "slug2",
+                "name": "Name2",
+                "rus_name": "Rus2",
+                "eng_name": "Eng2",
+                "site": 1,
+            }
+        }
+
+    monkeypatch.setattr(client, "_request_json", fake_request)
+
+    manga = client.get_manga("slug2")
+
+    assert calls == [
+        ("GET", "/manga/slug2", {"fields[]": ["authors", "artists"]}),
+        ("GET", "/manga/slug2", None),
+    ]
+    assert manga.authors == ()
+    assert manga.artists == ()
+
+
+def test_map_chapters_normalizes_none_name() -> None:
+    client = _client()
+
+    mapped = client._map_chapters(
+        [
+            {
+                "id": 1,
+                "item_number": 1,
+                "volume": "1",
+                "number": "1",
+                "name": None,
+                "branches": [],
+            }
+        ]
+    )
+
+    assert mapped[0].name == ""

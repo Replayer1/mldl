@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -12,6 +12,9 @@ class MangaInfo:
     rus_name: str
     eng_name: str
     site: int
+    alt_names: tuple[str, ...] = field(default_factory=tuple)
+    authors: tuple[str, ...] = field(default_factory=tuple)
+    artists: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)

@@ -7,13 +7,14 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 from PIL import Image
 
 from .api_client import ApiClient
 from .exceptions import ApiError, ExportError
 from .models import ChapterItem, MangaInfo, PageItem
-from .utils import cbz_filename, chapter_label, ensure_dir, manga_folder_name, sanitize_filename
+from .utils import ensure_dir, sanitize_filename
 
 CHAPTER_MAX_ATTEMPTS = 4
 _PROGRESS_WIDTH = 28
@@ -37,6 +38,7 @@ class DownloadReport:
     converted_completed: int
     converted_failed: int
     failed_chapters: list[ChapterFailure]
+    manga_dir: Path | None = None
 
     @property
     def retry_exhausted(self) -> list[ChapterFailure]:
@@ -183,6 +185,98 @@ class MangaDownloader:
     def _chapter_ref(self, chapter: ChapterItem) -> str:
         return chapter.number or str(chapter.item_number)
 
+    def _manga_title(self, manga: MangaInfo) -> str:
+        title = (manga.rus_name or manga.name).strip()
+        return title or "untitled"
+
+    def _manga_folder_name(self, manga: MangaInfo) -> str:
+        return sanitize_filename(self._manga_title(manga), max_len=120)
+
+    def _chapter_output_label(self, manga_title: str, chapter: ChapterItem) -> str:
+        chapter_number = chapter.number.strip() or str(chapter.item_number)
+        parts = [
+            sanitize_filename(str(chapter.item_number), max_len=12),
+            sanitize_filename(manga_title, max_len=70),
+            sanitize_filename(chapter_number, max_len=20),
+        ]
+        chapter_name = chapter.name.strip()
+        if chapter_name:
+            parts.append(sanitize_filename(chapter_name, max_len=70))
+        return " - ".join(parts)
+
+    def _manga_alt_title(self, manga: MangaInfo) -> str:
+        main_title = self._manga_title(manga)
+        if manga.alt_names:
+            for alt in manga.alt_names:
+                alt_clean = alt.strip()
+                if alt_clean and alt_clean != main_title:
+                    return alt_clean
+        eng = manga.eng_name.strip()
+        if eng and eng != main_title:
+            return eng
+        return "-"
+
+    def _manga_author_line(self, manga: MangaInfo) -> str:
+        authors = [name.strip() for name in manga.authors if name.strip()]
+        artists = [name.strip() for name in manga.artists if name.strip()]
+
+        if not authors and not artists:
+            return "Не указан"
+
+        if authors and artists:
+            if set(authors) == set(artists):
+                return ", ".join(authors)
+            return f"Автор: {', '.join(authors)}; Художник: {', '.join(artists)}"
+
+        return ", ".join(authors or artists)
+
+    def _title_text(
+        self,
+        manga: MangaInfo,
+        total_chapters: int,
+        source_url: str,
+    ) -> str:
+        source_host = urlparse(source_url).netloc or urlparse(self.referer_base).netloc or "unknown"
+        title = self._manga_title(manga)
+        alt_title = self._manga_alt_title(manga)
+        author_line = self._manga_author_line(manga)
+        lines = [
+            f"Название тайтла (RU - ALT): {title} - {alt_title}",
+            f"Автор тайтла: {author_line}",
+            f"Количество глав: {total_chapters}",
+            f"Ресурс: {source_host} + {source_url or '-'}",
+        ]
+        return "\n".join(lines) + "\n"
+
+    def _write_text_file(self, target_path: Path, content: str) -> Path:
+        ensure_dir(target_path.parent)
+        target_path.write_text(content, encoding="utf-8")
+        return target_path
+
+    def _write_metadata_files(
+        self,
+        target_dirs: list[Path],
+        manga: MangaInfo,
+        total_chapters: int,
+        source_url: str,
+        list_output: str,
+    ) -> list[Path]:
+        unique_dirs: list[Path] = []
+        for directory in target_dirs:
+            if directory in unique_dirs:
+                continue
+            unique_dirs.append(directory)
+
+        created_files: list[Path] = []
+        title_text = self._title_text(manga=manga, total_chapters=total_chapters, source_url=source_url)
+        list_text = list_output if list_output.endswith("\n") else f"{list_output}\n"
+
+        for directory in unique_dirs:
+            created_files.append(self._write_text_file(directory / "Titel.txt", title_text))
+            created_files.append(self._write_text_file(directory / "List.txt", list_text))
+
+        return created_files
+
     def _progress_bar(self, done: int, total: int) -> str:
         if total <= 0:
             return f"[{'-' * _PROGRESS_WIDTH}]"
@@ -252,6 +346,7 @@ class MangaDownloader:
     def _download_single_chapter(
         self,
         manga: MangaInfo,
+        manga_title: str,
         chapter: ChapterItem,
         chapter_dir: Path,
         download_host: str,
@@ -274,7 +369,7 @@ class MangaDownloader:
             download_host,
             progress_callback=lambda done, total: self._print_page_progress(chapter_ref, done, total),
         )
-        label = chapter_label(chapter.volume, chapter.number, chapter.item_number, chapter.name)
+        label = self._chapter_output_label(manga_title, chapter)
         return _DownloadedChapter(
             chapter=chapter,
             chapter_dir=chapter_dir,
@@ -294,6 +389,9 @@ class MangaDownloader:
         chapters: list[ChapterItem],
         output_formats: list[str],
         keep_pages: bool,
+        source_url: str = "",
+        total_chapters: int | None = None,
+        list_output: str = "",
     ) -> DownloadReport:
         if not chapters:
             raise ApiError("Нет выбранных глав для скачивания.")
@@ -307,11 +405,8 @@ class MangaDownloader:
             bad = ", ".join(unsupported)
             raise ExportError(f"Неподдерживаемый формат: {bad}")
 
-        rus_title = (manga.rus_name or manga.name).strip()
-        eng_title = (manga.eng_name or manga.name).strip()
-        manga_dir = ensure_dir(
-            self.output_dir / manga_folder_name(rus_title, eng_title, manga.id)
-        )
+        manga_title = self._manga_title(manga)
+        manga_dir = ensure_dir(self.output_dir / self._manga_folder_name(manga))
         pages_root = ensure_dir(manga_dir / "pages")
         export_roots = {
             fmt: ensure_dir(manga_dir / fmt)
@@ -332,7 +427,7 @@ class MangaDownloader:
         self._print_progress("Скачивание", total_requested, download_completed, download_failed)
 
         for chapter in chapters:
-            label = chapter_label(chapter.volume, chapter.number, chapter.item_number, chapter.name)
+            label = self._chapter_output_label(manga_title, chapter)
             chapter_dir = pages_root / label
             chapter_ref = self._chapter_ref(chapter)
             last_error: Exception | None = None
@@ -342,6 +437,7 @@ class MangaDownloader:
                 try:
                     downloaded = self._download_single_chapter(
                         manga=manga,
+                        manga_title=manga_title,
                         chapter=chapter,
                         chapter_dir=chapter_dir,
                         download_host=download_host,
@@ -394,14 +490,9 @@ class MangaDownloader:
                     if fmt == "folder":
                         created.append(downloaded.chapter_dir)
                     elif fmt == "cbz":
-                        cbz_name = cbz_filename(
-                            manga.rus_name or manga.name,
-                            chapter.number or str(chapter.item_number),
-                            chapter.name,
-                        )
                         out_file = self._export_cbz(
                             downloaded.image_files,
-                            export_roots[fmt] / f"{cbz_name}.cbz",
+                            export_roots[fmt] / f"{downloaded.label}.cbz",
                         )
                         created.append(out_file)
                         created_cbz.append(out_file)
@@ -432,7 +523,7 @@ class MangaDownloader:
                 self._clear_chapter_dir(downloaded.chapter_dir)
 
         if include_all_in_one and downloaded_chapters:
-            all_in_one_name = sanitize_filename(f"{manga.rus_name or manga.name} ({manga.id})", max_len=120)
+            all_in_one_name = sanitize_filename(manga_title, max_len=120)
             try:
                 all_in_one_file = self._export_cbz_all_in_one(
                     downloaded_chapters,
@@ -460,10 +551,46 @@ class MangaDownloader:
             for downloaded in downloaded_chapters:
                 self._clear_chapter_dir(downloaded.chapter_dir)
 
+        moved_cbz: dict[Path, Path] = {}
         if created_cbz and not failed_chapters:
             moved_cbz = self._move_completed_cbz_files(manga_dir, created_cbz)
             if moved_cbz:
                 created = [moved_cbz.get(item, item) for item in created]
+
+        metadata_dirs: list[Path] = []
+        if manga_dir.exists():
+            metadata_dirs.append(manga_dir)
+        if moved_cbz:
+            moved_target_dir = next(iter(moved_cbz.values())).parent
+            metadata_dirs.append(moved_target_dir)
+
+        chapter_count = total_chapters if total_chapters is not None else len(chapters)
+        if not list_output.strip():
+            list_output = (
+                f"Манга: {manga_title} ({manga.slug_url})\n"
+                f"Глав: {chapter_count}\n"
+                "item_number | том | глава | название | веток\n"
+            )
+            for item in chapters:
+                list_output += (
+                    f"{item.item_number:>11} | {item.volume:<3} | {item.number:<6} | "
+                    f"{(item.name or '-')} | {len(item.branches)}\n"
+                )
+
+        metadata_files = self._write_metadata_files(
+            target_dirs=metadata_dirs or [manga_dir],
+            manga=manga,
+            total_chapters=chapter_count,
+            source_url=source_url,
+            list_output=list_output,
+        )
+        created.extend(metadata_files)
+
+        report_dir: Path | None = None
+        if moved_cbz:
+            report_dir = next(iter(moved_cbz.values())).parent
+        elif manga_dir.exists():
+            report_dir = manga_dir
 
         return DownloadReport(
             created=created,
@@ -473,4 +600,5 @@ class MangaDownloader:
             converted_completed=convert_completed,
             converted_failed=convert_failed,
             failed_chapters=failed_chapters,
+            manga_dir=report_dir,
         )
